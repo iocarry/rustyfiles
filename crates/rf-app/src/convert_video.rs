@@ -61,6 +61,9 @@ fn parse_line(line: &str) -> Option<Line> {
 /// Converts one video: `source` into `target`, next to it. `progress(permille)` is told how far the file is. Gives the new file.
 /// `cancel` set stops it at once (the helper is ended and the half file removed; the error is [`Cancelled`]).
 pub fn convert_one(source: &Path, target: VideoTarget, options: &VideoOptions, cancel: &AtomicBool, progress: &dyn Fn(u32)) -> anyhow::Result<PathBuf> {
+    if target.is_prores() {
+        return crate::convert_ffmpeg::convert_prores(source, target, options, cancel, progress);
+    }
     let dir = source.parent().ok_or_else(|| anyhow::anyhow!("{} has no folder", source.display()))?;
     let dest = rf_convert::video::reserve_new(dir, &rf_convert::target_name(source, target.ext()))?;
     let result = run_helper(&VideoJob { source: source.to_path_buf(), dest: dest.clone(), target, options: *options }, cancel, progress);
@@ -190,31 +193,47 @@ fn label(target: VideoTarget) -> String {
 
 fn target_icon(target: VideoTarget) -> MenuIcon {
     MenuIcon::Lucide(match target {
-        VideoTarget::Mp4H264 | VideoTarget::Mp4Hevc | VideoTarget::Mp4Av1 => L::FileVideoCamera,
+        VideoTarget::Mp4H264
+        | VideoTarget::Mp4Hevc
+        | VideoTarget::Mp4Av1
+        | VideoTarget::MovProresProxy
+        | VideoTarget::MovProresLt
+        | VideoTarget::MovProres422
+        | VideoTarget::MovProresHq
+        | VideoTarget::MovProres4444 => L::FileVideoCamera,
         VideoTarget::M4a | VideoTarget::Mp3 | VideoTarget::Wav => L::FileMusic,
         VideoTarget::Gif | VideoTarget::FramePng | VideoTarget::FrameJpeg => L::FileImage,
     })
 }
 
 /// The "Dönüştür" submenu of videos: one row a target. A click converts at the options a plain click uses; with Shift held the
-/// options are asked first.
+/// options are asked first. When FFmpeg is available, also adds a `MOV (ProRes)` submenu (becomes a 2nd-level ring slice)
+/// and, for 2+ selected videos, a "Juntar vídeos (MP4)" action.
 pub fn menu(items: &[PathBuf], targets: &[VideoTarget]) -> Vec<Item> {
-    let mut rows: Vec<Item> = targets
-        .iter()
-        .map(|&target| {
-            let items = items.to_vec();
-            Item::action(label(target), target_icon(target), move |window, cx| {
-                if crate::ctx_menu::shift_down() {
-                    options_dialog(items.clone(), target, window, cx);
-                } else {
-                    let options = crate::convert_defaults::rows(cx, &format!("video:{}", label(target)), 5)
-                        .map(|v| options_from_rows(v[0], v[1], v[2], v[3], v[4]))
-                        .unwrap_or_default();
-                    crate::status_center::convert_videos(cx, items.clone(), target, options);
-                }
-            })
+    let make_row = |target: VideoTarget| {
+        let items = items.to_vec();
+        Item::action(label(target), target_icon(target), move |window, cx| {
+            if crate::ctx_menu::shift_down() {
+                options_dialog(items.clone(), target, window, cx);
+            } else {
+                let options = crate::convert_defaults::rows(cx, &format!("video:{}", label(target)), 5)
+                    .map(|v| options_from_rows(v[0], v[1], v[2], v[3], v[4]))
+                    .unwrap_or_default();
+                crate::status_center::convert_videos(cx, items.clone(), target, options);
+            }
         })
-        .collect();
+    };
+    let mut rows: Vec<Item> = targets.iter().copied().map(make_row).collect();
+    if crate::convert_ffmpeg::available() {
+        let prores_rows: Vec<Item> = VideoTarget::PRORES_ALL.into_iter().map(make_row).collect();
+        rows.push(Item::sub("MOV (ProRes)", MenuIcon::Lucide(L::FileVideoCamera), prores_rows));
+        if items.len() >= 2 {
+            let merge_items = items.to_vec();
+            rows.push(Item::action("Juntar vídeos", MenuIcon::Lucide(L::Layers), move |window, cx| {
+                crate::convert_ffmpeg::merge_dialog(merge_items.clone(), window, cx);
+            }));
+        }
+    }
     rows.push(Item::Separator);
     rows.push(Item::action(t!("Shift+tık: seçenekler"), MenuIcon::None, |_, _| {}).enabled(false));
     rows
@@ -254,7 +273,19 @@ fn options_dialog(items: Vec<PathBuf>, target: VideoTarget, window: &mut Window,
     let (check, keep, reset) = crate::convert_defaults::prepare(cx, &key, &[&res, &quality, &fps, &side, &time]);
     let row = |label: &str, options: Vec<SharedString>, selected: &Rc<Cell<usize>>| Choice { label: label.to_string().into(), options, selected: selected.clone() };
     let mut choices = Vec::new();
-    if matches!(target, VideoTarget::Mp4H264 | VideoTarget::Mp4Hevc | VideoTarget::Mp4Av1 | VideoTarget::FramePng | VideoTarget::FrameJpeg) {
+    if matches!(
+        target,
+        VideoTarget::Mp4H264
+            | VideoTarget::Mp4Hevc
+            | VideoTarget::Mp4Av1
+            | VideoTarget::MovProresProxy
+            | VideoTarget::MovProresLt
+            | VideoTarget::MovProres422
+            | VideoTarget::MovProresHq
+            | VideoTarget::MovProres4444
+            | VideoTarget::FramePng
+            | VideoTarget::FrameJpeg
+    ) {
         let options = std::iter::once(SharedString::from(t!("Asıl boyut"))).chain(RESOLUTIONS[1..].iter().map(|r| SharedString::from(format!("{r}p")))).collect();
         choices.push(row(&t!("Çözünürlük"), options, &res));
     }

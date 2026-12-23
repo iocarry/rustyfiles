@@ -28,6 +28,7 @@ mod state_api;
 mod convert_audio;
 mod convert_cli;
 mod convert_defaults;
+mod convert_ffmpeg;
 mod convert_ring;
 mod convert_table;
 mod convert_video;

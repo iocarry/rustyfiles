@@ -2133,6 +2133,21 @@ pub fn convert_videos(cx: &mut App, sources: Vec<std::path::PathBuf>, target: rf
     }, Some(Box::new(move |_, cx: &mut App| reread(cx))));
 }
 
+/// Joins 2+ videos into a single MP4 (H.264) preview file via FFmpeg (`convert_ffmpeg::merge_videos`).
+pub fn merge_videos(cx: &mut App, sources: Vec<std::path::PathBuf>, output_name: String) {
+    let title = format!("Juntando {} vídeos → {output_name}", sources.len());
+    let (reread, noted) = reread_after();
+    start_with(cx, title, move |t| {
+        noted.note_made(&sources.iter().filter_map(|p| p.parent().map(|d| d.to_path_buf())).collect::<Vec<_>>());
+        let progress = |permille: u32| (t.on_progress)(1000, permille, Some(output_name.clone()));
+        match crate::convert_ffmpeg::merge_videos(&sources, &output_name, &t.cancel, &progress) {
+            Ok(_) => Ok(true),
+            Err(e) if e.downcast_ref::<crate::convert_video::Cancelled>().is_some() => Ok(false),
+            Err(e) => Err(e),
+        }
+    }, Some(Box::new(move |_, cx: &mut App| reread(cx))));
+}
+
 /// Tables and data (CSV, TSV, XLSX, XLS, ODS, JSON) into another table format or an HTML or Markdown table, each beside itself
 /// (`rf_convert::convert_table_file`, run in a helper process per file: see `convert_table`). A file is its share of the bar; the
 /// ones that could not be converted are said at the end, as for pictures.

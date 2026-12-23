@@ -23,16 +23,26 @@ pub enum VideoTarget {
     /// One picture of the video.
     FramePng,
     FrameJpeg,
+    /// QuickTime MOV with Apple ProRes (encoded via FFmpeg).
+    MovProresProxy,
+    MovProresLt,
+    MovProres422,
+    MovProresHq,
+    MovProres4444,
 }
 
 impl VideoTarget {
-    /// Every target, in the order the menu shows them.
+    /// Every native target, in the order the menu shows them.
     pub const ALL: [VideoTarget; 9] = [Self::Mp4H264, Self::Mp4Hevc, Self::Mp4Av1, Self::M4a, Self::Mp3, Self::Wav, Self::Gif, Self::FramePng, Self::FrameJpeg];
+
+    /// Apple ProRes QuickTime MOV profiles, encoded through FFmpeg (`prores_ks`).
+    pub const PRORES_ALL: [VideoTarget; 5] = [Self::MovProresProxy, Self::MovProresLt, Self::MovProres422, Self::MovProresHq, Self::MovProres4444];
 
     /// The extension of the file this makes, without the dot.
     pub fn ext(self) -> &'static str {
         match self {
             Self::Mp4H264 | Self::Mp4Hevc | Self::Mp4Av1 => "mp4",
+            Self::MovProresProxy | Self::MovProresLt | Self::MovProres422 | Self::MovProresHq | Self::MovProres4444 => "mov",
             Self::M4a => "m4a",
             Self::Mp3 => "mp3",
             Self::Wav => "wav",
@@ -48,6 +58,11 @@ impl VideoTarget {
             Self::Mp4H264 => "h264",
             Self::Mp4Hevc => "hevc",
             Self::Mp4Av1 => "av1",
+            Self::MovProresProxy => "prores_proxy",
+            Self::MovProresLt => "prores_lt",
+            Self::MovProres422 => "prores_422",
+            Self::MovProresHq => "prores_hq",
+            Self::MovProres4444 => "prores_4444",
             other => other.ext(),
         }
     }
@@ -58,6 +73,11 @@ impl VideoTarget {
             "mp4" | "h264" | "avc" => Self::Mp4H264,
             "hevc" | "h265" => Self::Mp4Hevc,
             "av1" => Self::Mp4Av1,
+            "prores_proxy" | "prores-proxy" => Self::MovProresProxy,
+            "prores_lt" | "prores-lt" => Self::MovProresLt,
+            "mov" | "prores" | "prores422" | "prores_422" | "prores-422" => Self::MovProres422,
+            "prores_hq" | "prores-hq" | "prores422hq" => Self::MovProresHq,
+            "prores_4444" | "prores-4444" | "prores4444" => Self::MovProres4444,
             "m4a" | "aac" => Self::M4a,
             "mp3" => Self::Mp3,
             "wav" => Self::Wav,
@@ -74,6 +94,11 @@ impl VideoTarget {
             Self::Mp4H264 => "MP4 (H.264)",
             Self::Mp4Hevc => "MP4 (HEVC)",
             Self::Mp4Av1 => "MP4 (AV1)",
+            Self::MovProresProxy => "ProRes 422 Proxy",
+            Self::MovProresLt => "ProRes 422 LT",
+            Self::MovProres422 => "ProRes 422",
+            Self::MovProresHq => "ProRes 422 HQ",
+            Self::MovProres4444 => "ProRes 4444",
             Self::M4a => "M4A (AAC)",
             Self::Mp3 => "MP3",
             Self::Wav => "WAV",
@@ -81,6 +106,23 @@ impl VideoTarget {
             Self::FramePng => "PNG",
             Self::FrameJpeg => "JPEG",
         }
+    }
+
+    /// Whether this target is an Apple ProRes MOV (handled by FFmpeg instead of Media Foundation).
+    pub fn is_prores(self) -> bool {
+        matches!(self, Self::MovProresProxy | Self::MovProresLt | Self::MovProres422 | Self::MovProresHq | Self::MovProres4444)
+    }
+
+    /// The FFmpeg `prores_ks` `-profile:v` index and pixel format for a ProRes target.
+    pub fn prores_profile(self) -> Option<(&'static str, &'static str)> {
+        Some(match self {
+            Self::MovProresProxy => ("0", "yuv422p10le"),
+            Self::MovProresLt => ("1", "yuv422p10le"),
+            Self::MovProres422 => ("2", "yuv422p10le"),
+            Self::MovProresHq => ("3", "yuv422p10le"),
+            Self::MovProres4444 => ("4", "yuva444p10le"),
+            _ => return None,
+        })
     }
 
     /// Whether the target needs the video's picture (and so an AV1, HEVC or H.264 encoder, a frame size).

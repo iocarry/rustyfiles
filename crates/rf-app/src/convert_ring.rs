@@ -134,11 +134,12 @@ pub fn still(a: Point<Pixels>, b: Point<Pixels>) -> bool {
     dx * dx + dy * dy <= STILL_PX * STILL_PX
 }
 
-/// One target: its label and the work it starts (the menu row's own).
+/// One target: its label and the work it starts (the menu row's own), or nested targets for a submenu slice (e.g. MOV -> ProRes).
 #[derive(Clone)]
 pub struct Target {
     pub label: SharedString,
     pub run: Run,
+    pub children: Option<Vec<Target>>,
 }
 
 /// An open ring: its centre (in the list's own coordinates), its targets, the one under the pointer.
@@ -174,16 +175,39 @@ impl Ring {
     pub fn options_armed(&self) -> bool {
         self.hot.is_some() && self.hot_since.elapsed().as_secs_f32() * 1000.0 >= HOLD_MS
     }
+
+    /// Replaces the current ring slices with the submenu of slice `idx`, keeping the same center and re-animating the opening.
+    pub fn enter_sub(&mut self, idx: usize) -> bool {
+        let Some(children) = self.targets.get_mut(idx).and_then(|t| t.children.take()) else {
+            return false;
+        };
+        if children.is_empty() {
+            return false;
+        }
+        let now = Instant::now();
+        self.targets = children;
+        self.hot = None;
+        self.hot_since = now;
+        self.opened = now;
+        self.mode = Mode::Click;
+        true
+    }
 }
 
 /// The menu's rows that can be a target: enabled actions (the hint rows and separators are not).
+/// A submenu becomes a single slice that opens its children as a second-level ring when chosen.
 pub fn targets_of(rows: Vec<Item>) -> Vec<Target> {
     let mut out = Vec::new();
     for row in rows {
         match row {
-            Item::Action { label, enabled: true, run, .. } => out.push(Target { label, run }),
-            // (a submenu inside the Convert menu: its own rows join the ring)
-            Item::Sub { items: Sub::Items(items), .. } => out.extend(targets_of(items.to_vec())),
+            Item::Action { label, enabled: true, run, .. } => out.push(Target { label, run, children: None }),
+            Item::Sub { label, items: Sub::Items(items), click, .. } => {
+                let children = targets_of(items.to_vec());
+                if !children.is_empty() {
+                    let run = click.unwrap_or_else(|| Rc::new(|_, _| {}));
+                    out.push(Target { label, run, children: Some(children) });
+                }
+            }
             _ => {}
         }
     }

@@ -290,6 +290,11 @@ pub fn run(job: &VideoJob, rep: &mut dyn Reporter) -> Result<()> {
         VideoTarget::Wav => audio_wav(job, rep),
         VideoTarget::Gif => gif(job, rep),
         VideoTarget::FramePng | VideoTarget::FrameJpeg => frame(job, rep),
+        VideoTarget::MovProresProxy
+        | VideoTarget::MovProresLt
+        | VideoTarget::MovProres422
+        | VideoTarget::MovProresHq
+        | VideoTarget::MovProres4444 => anyhow::bail!("ProRes targets are encoded via FFmpeg"),
     }
 }
 

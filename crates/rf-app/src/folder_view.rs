@@ -8904,6 +8904,19 @@ impl FolderView {
     /// was held (`convert_ring::HOLD_MS`); in the hole or away from the ring nothing happens.
     fn ring_drop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.drag_edge = None;
+        // If the chosen slice has a submenu (e.g. MOV -> ProRes profiles), open it in place instead of closing the ring.
+        if let Some(ring) = self.ring.open.as_mut()
+            && let Some(i) = ring.hot
+            && ring.targets.get(i).is_some_and(|t| t.children.is_some())
+        {
+            if ring.enter_sub(i) {
+                let n = ring.targets.len();
+                let center = crate::convert_ring::fit_center(ring.center + self.content_origin, self.viewport, n) - self.content_origin;
+                ring.center = center;
+                cx.notify();
+                return;
+            }
+        }
         let Some(ring) = self.ring.end() else { return };
         cx.notify();
         let options = ring.options_armed();

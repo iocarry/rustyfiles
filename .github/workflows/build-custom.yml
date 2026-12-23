@@ -1,0 +1,29 @@
+name: Build Custom Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'crates/**'
+      - '.github/workflows/build-custom.yml'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: custom-release-x64
+      - name: Build rustyfiles (Release)
+        run: cargo build --release -p rf-app
+      - name: Upload rustyfiles.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustyfiles-custom-win-x64
+          path: |
+            target/release/rustyfiles.exe
+            LICENSE
+          if-no-files-found: error
