@@ -260,13 +260,14 @@ pub fn convert_prores(
         "-c:v", "prores_ks",
         "-profile:v", profile,
         "-vendor", "apl0",
-        "-bits_per_mb", "8000",
         "-pix_fmt", pix_fmt,
         "-c:a", "pcm_s16le",
         "-ar", "48000",
         "-f", "mov",
     ])
     .arg(&dest);
+
+    log::info!("ffmpeg prores: {} -> {} (profile {profile}, pix_fmt {pix_fmt})", source.display(), dest.display());
 
     match run_ffmpeg_with_progress(&mut cmd, probe.duration_secs, cancel, progress) {
         Ok(()) => Ok(dest),
@@ -323,7 +324,9 @@ pub fn merge_videos(sources: &[PathBuf], output_name: &str, cancel: &AtomicBool,
         })?;
 
     let total_secs: f64 = probes.iter().map(|p| p.duration_secs).sum();
-    let result = if can_stream_copy(&probes) {
+    let stream_copy = can_stream_copy(&probes);
+    log::info!("ffmpeg merge: {} clips -> {} (stream_copy={stream_copy})", sources.len(), dest.display());
+    let result = if stream_copy {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
         let list_path = std::env::temp_dir().join(format!("rf-concat-{}-{stamp}.txt", std::process::id()));
         let mut content = String::new();

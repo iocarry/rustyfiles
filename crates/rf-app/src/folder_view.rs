@@ -8881,7 +8881,7 @@ impl FolderView {
                 cx.background_executor().timer(Duration::from_millis(120)).await;
                 let go = this
                     .update(cx, |v, cx| {
-                        if v.ring.open.as_ref().map(|r| r.serial) != Some(serial) {
+                        if v.ring.open.as_ref().is_none_or(|r| r.serial != serial || r.mode != cr::Mode::Drag) {
                             return false;
                         }
                         if !cx.has_active_drag() || v.ring.seen.is_none_or(|t| t.elapsed() > cr::QUIET) {
@@ -8910,6 +8910,8 @@ impl FolderView {
             && ring.targets.get(i).is_some_and(|t| t.children.is_some())
         {
             if ring.enter_sub(i) {
+                self.ring.serial += 1;
+                ring.serial = self.ring.serial;
                 let n = ring.targets.len();
                 let center = crate::convert_ring::fit_center(ring.center + self.content_origin, self.viewport, n) - self.content_origin;
                 ring.center = center;
@@ -11047,7 +11049,10 @@ impl FolderView {
                             .id("convert-ring")
                             .size(px(half * 2.))
                             .occlude()
-                            .on_drop(cx.listener(|this, _: &ExternalPaths, window, cx| this.ring_drop(window, cx)))
+                            .on_drop(cx.listener(|this, _: &ExternalPaths, window, cx| {
+                                cx.stop_propagation();
+                                this.ring_drop(window, cx);
+                            }))
                             .when(click, |d| {
                                 d.on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
                                     let origin = this.content_origin;
